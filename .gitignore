@@ -1,0 +1,14 @@
+# Never commit documents. This repo is about handling them safely.
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.heif
+*.tif
+*.tiff
+*.webp
+*.bmp
+__pycache__/
+*.pyc
+.DS_Store

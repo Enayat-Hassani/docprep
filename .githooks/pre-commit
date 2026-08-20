@@ -1,8 +1,8 @@
 #!/bin/bash
-# Refuse to commit documents. Belt-and-braces alongside .gitignore,
-# since `git add -f` bypasses .gitignore entirely.
-BAD=$(git diff --cached --name-only --diff-filter=ACM \
-      | grep -iE '\.(pdf|jpe?g|png|heic|heif|tiff?|webp|bmp)$')
+# Refuse to commit documents. This is an additional check because
+# `git add -f` bypasses .gitignore.
+BAD=$(git diff --cached --name-only --diff-filter=ACMRT \
+      | grep -iE '\.(pdf|jpe?g|png|heic|heif|tiff?|webp|bmp|gif|avif|svg)$')
 if [ -n "$BAD" ]; then
   echo "BLOCKED: refusing to commit document/image files:"
   echo "$BAD" | sed 's/^/  /'

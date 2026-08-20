@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""docprep - prepare sensitive documents for upload without ever displaying content.
+"""Prepare sensitive documents for upload without displaying page content.
 
 Subcommands: compress | merge | split | images | unlock | strip | prep
 
-Nothing here renders page content into a terminal or an agent's context. Only byte
-sizes, page counts, and pixel/point dimensions are ever printed. Intermediate page
-renders are written to a RAM disk so plaintext document images never touch persistent
-storage; if that is unavailable the tool says so and falls back to a temp directory.
+The program prints only byte sizes, page counts, and pixel/point dimensions. Intermediate
+page renders use a RAM disk when available and otherwise use a temporary directory.
 """
 import argparse, contextlib, glob, io, os, shutil, subprocess, sys, tempfile
 from PIL import Image
@@ -21,7 +19,7 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".bmp", "
 
 @contextlib.contextmanager
 def secure_tmp(mb=1024):
-    """RAM-disk scratch space so page renders never hit persistent storage."""
+    """Use a RAM disk for scratch files when available; otherwise use temp storage."""
     label = f"DocPrepTmp{os.getpid()}"
     dev = path = None
     try:
@@ -78,7 +76,7 @@ def build_pdf(jpegs, dims, page_pts, gray=False):
 
     Pillow's PDF writer re-encodes JPEG to Flate unpredictably, which both bloats
     output and makes any size search overshoot. Writing the container directly
-    avoids that and guarantees no metadata dictionary is ever created.
+    avoids that and creates no metadata dictionary in the generated PDF.
     """
     cs = b"/DeviceGray" if gray else b"/DeviceRGB"
     objs = [None, None]

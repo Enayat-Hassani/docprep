@@ -9,6 +9,9 @@
 *.tiff
 *.webp
 *.bmp
+*.gif
+*.avif
+*.svg
 __pycache__/
 *.pyc
 .DS_Store

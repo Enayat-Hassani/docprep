@@ -1,66 +1,104 @@
 # docprep
 
-Prepare sensitive documents — passports, IDs, bank statements — for visa, immigration,
-and portal uploads. Compress below a size cap, merge, split, convert phone photos,
-unlock password-protected statements, and strip metadata.
+`docprep` is a local CLI and AI-agent skill for preparing sensitive documents for
+upload limits. It does not print or render page content. It reports only non-visual
+information such as page counts, dimensions, and file sizes.
 
-**Built on one constraint: the tool never displays page content.** No page is rendered
-into a terminal, a log, or an AI assistant's context. Everything it reports is
-non-visual — page counts, dimensions, byte sizes.
+It can:
 
-Everything runs locally. Nothing is uploaded anywhere.
+- compress a PDF below a byte limit
+- merge PDFs and images
+- split out selected pages
+- convert phone photos to PDF
+- remove PDF metadata and image EXIF/GPS data
+- remove a PDF password when the password is known
 
-## Why
+The main use case is preparing passports, IDs, bank statements, and other documents
+for visa, immigration, banking, or similar portals.
 
-Visa portals cap uploads at 2–3 MB. The obvious fix — `gs -dPDFSETTINGS=/ebook` — quietly
-fails on exactly the files people need it for. Two findings drove the design.
+## Why the compression method is explicit
 
-### 1. DPI downsampling silently does nothing on oversized pages
+Many upload portals accept files only up to 2–3 MB. Standard Ghostscript settings
+use DPI as the main scaling control, but DPI can fail when a scan has incorrect page
+geometry. For example, a page reported as 23 × 33 inches may not be downsampled as
+expected, even when a lower DPI is requested.
 
-A 15 MB passport scan came back **byte-identical at every DPI**: 200, 150, 120, 100, 72.
-Not "barely smaller" — the same size, every time.
+`docprep` measures the page, rasterizes it to explicit pixel dimensions, and searches
+for the highest JPEG quality that fits the requested byte limit. It writes the PDF
+container directly with one JPEG image per page. This makes the size calculation
+predictable and avoids an extra image re-encoding step by a PDF library.
 
-The pages were **23″ × 33″**, roughly A0. The scanner had blown them up ~4.6× beyond
-physical passport size. So `-dColorImageResolution=150` was really requesting ~700 dpi of
-actual document, far above the source images. There was nothing to downsample, and
-Ghostscript reported success while changing nothing.
+The tool preserves each page's physical dimensions, including when a document has
+pages of different sizes.
 
-DPI is the wrong knob whenever page geometry is untrustworthy. `docprep` measures the
-page first, warns past 17″, then ignores DPI entirely: rasterize to explicit pixel
-dimensions and binary-search JPEG quality for the largest setting that fits the budget.
+## Privacy behavior
 
-### 2. Pillow's PDF writer silently re-encodes JPEG to Flate
+- Processing is local. No files are uploaded by this tool.
+- Images are re-encoded from pixel data, which removes EXIF/GPS data.
+- PDFs written by `compress`, `merge`, `split`, and `prep` do not include an `/Info`
+  dictionary. `strip` rewrites PDFs with qpdf instead of appending an incremental
+  update.
+- Compression renders temporary page images to a macOS RAM disk when possible. If a
+  RAM disk cannot be created, the tool prints a notice and uses an on-disk temporary
+  directory.
+- The optional Claude Code hook blocks common content-reading and extraction tools.
+  It is an accident guardrail, not a security boundary.
 
-The natural way to assemble the result is `Image.save(..., save_all=True)`. Its output
-size is not predictable: it re-encodes JPEG streams to Flate rather than passing them
-through, running **20× larger** in one configuration and **45% over a byte-accurate
-estimate** in another. Any size search built on it silently overshoots and compensates by
-discarding resolution you didn't need to lose. Re-opening an in-memory JPEG buffer does
-*not* reliably fix it.
+The tool does read document pixels in memory when it must convert or compress them.
+It does not display those pixels or send them to an AI assistant.
 
-`docprep` writes the PDF container directly — ~40 lines, one `/DCTDecode` XObject per
-page. Predicted size becomes exact, and it was worth **1.75× the pixels at identical
-quality** on the reference file. It also means no `/Info` dictionary is ever created, so
-output carries no metadata by construction.
+Redaction and OCR are intentionally not included. Both require inspecting document
+content; use a dedicated document viewer for those tasks.
 
 ## Install
 
 ```bash
-git clone https://github.com/YOURNAME/docprep.git
 cd docprep
 brew install ghostscript qpdf exiftool
-pip install pillow
+python3 -m pip install pillow
 ```
 
-As a Claude Code skill: copy `docprep.py` and `SKILL.md` into `~/.claude/skills/docprep/`.
+The RAM-disk path is macOS-specific. Other systems use a temporary directory.
+
+To enable the repository's local pre-commit check, run this once after cloning:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The check refuses staged PDF and image files. `.gitignore` prevents ordinary accidental
+adds; the hook also covers files added with `git add -f`.
+
+### As an AI-agent skill
+
+`SKILL.md` contains the instructions an AI coding agent needs when handling sensitive
+documents with this tool. It is intended for Claude Code, Codex, and other agents that
+support `SKILL.md`-style skills. Copy `docprep.py` and `SKILL.md` into the agent's
+skill directory.
+
+The files in `examples/claude-code-hook/` are optional and specific to Claude Code.
+They block common accidental content reads; they are not a general security boundary.
+To enable that example in a Claude Code project, copy the files as follows:
+
+```bash
+mkdir -p .claude/hooks
+cp examples/claude-code-hook/no-content-read.sh .claude/hooks/
+cp examples/claude-code-hook/settings.json .claude/settings.json
+```
+
+The example settings refer to the copied hook at
+`.claude/hooks/no-content-read.sh`.
+
+The Claude Code hook also requires `jq`.
 
 ## Usage
 
 ```bash
-# full pipeline: merge everything, strip metadata, compress to the cap
-python3 docprep.py prep photo1.jpg photo2.jpg statement.pdf --out submit.pdf --target-mb 3
+# Recommended: merge, remove metadata, and compress in one operation
+python3 docprep.py prep photo1.jpg photo2.jpg statement.pdf \
+  --out submit.pdf --target-mb 3
 
-python3 docprep.py compress big.pdf --target-mb 3 [--gray]
+python3 docprep.py compress big.pdf --target-mb 3
 python3 docprep.py merge a.pdf b.pdf photo.jpg --out combined.pdf
 python3 docprep.py split doc.pdf --pages 1-3,7 --out extract.pdf
 python3 docprep.py images IMG_001.jpg IMG_002.jpg --out photos.pdf
@@ -68,51 +106,45 @@ python3 docprep.py unlock statement.pdf --password 900101012345
 python3 docprep.py strip anything.pdf
 ```
 
-`prep` is the one to reach for. Size limits apply *after* merging, which is where people
-get stuck. Originals are never modified.
+Original files are not modified. The output path is printed when the command
+finishes.
 
-Budget is decimal MB — `--target-mb 3` means 3,000,000 bytes, not 3 MiB. Upload limits
-are ambiguous and the conservative reading is the safe one.
+`--target-mb` uses decimal megabytes: `--target-mb 3` means 3,000,000 bytes. This is
+deliberately conservative because upload portals do not always describe their size
+units clearly.
 
-## Privacy design
+## Output quality and limits
 
-- **EXIF/GPS is stripped from photos automatically.** Phone pictures of documents embed
-  the coordinates where they were taken — usually the applicant's home — and those
-  otherwise travel to a government portal or a visa agent. `images` and `prep` re-encode
-  from pixel data, so EXIF cannot survive.
-- **PDF metadata is dropped on every write.** `Producer`, `CreateDate`, `Author`, `Title`
-  and XMP leak scanning software and timestamps.
-- **Stripping is a true rewrite,** via `qpdf --empty --pages`. Do not substitute
-  `exiftool -all=` on a PDF: it appends an incremental update and the old values remain
-  recoverable in the file bytes. Verified by grepping the raw output.
-- **Page renders go to a RAM disk,** so plaintext document images never touch persistent
-  storage. Falls back to a temp directory with a printed notice if unavailable.
-- **Optional enforcement.** `examples/claude-code-hook/` contains a Claude Code PreToolUse
-  hook that blocks reading document content and blocks `pdftotext`, `pdfimages`,
-  `tesseract`, and similar. It is an accident guardrail, not a security boundary.
+Compression cannot create detail that is absent from the source. Noisy or heavily
+watermarked scans may need a higher limit, grayscale output, or fewer pages. If the
+search reaches JPEG quality below 45, the tool warns that small text should be
+checked manually. For passports, check the machine-readable zone after compression.
 
-## Deliberately absent
+If the file cannot fit the requested limit, try one of these options:
 
-**Redaction and OCR.** Blacking out an account number requires seeing the account number,
-which contradicts the guarantee above. Use a dedicated viewer for that.
-
-## Limits
-
-Compression quality is bounded by the source. Noisy scans — watermarked visa pages,
-grain — resist JPEG regardless of settings. On the reference 24-page passport, ~115 KB
-per page was the floor; 3 MB across 24 such pages is genuinely tight, and the tool warns
-when quality drops below 45 so you can check small print yourself.
-
-Grayscale (`--gray`) buys less than expected on noisy scans — two quality points on the
-reference file, because noise rather than colour is what resists compression. It helps on
-genuinely black-and-white text.
-
-RAM disk support is macOS-specific; other platforms fall back to temp files.
+- use `--gray` for genuinely black-and-white documents
+- split the document into smaller files
+- remove blank pages
+- increase the upload limit, if allowed
 
 ## Reference result
 
-24-page passport scan, 23″×33″ pages: **14.93 MB → 2.79 MB** at 984×1400px, quality 31,
-about 8 seconds. The same budget via Pillow's PDF writer only reached 744×1058px.
+On a 24-page passport scan with 23 × 33 inch pages, `docprep` produced a 2.79 MB PDF
+from a 14.93 MB source at 984 × 1400 pixels and JPEG quality 31. The run took about
+8 seconds on the reference machine. At the same byte limit, Pillow's PDF writer
+produced 744 × 1058 pixel pages because its JPEG handling made the output size less
+predictable.
+
+Results depend on the source files and machine.
+
+## Requirements
+
+- Python 3
+- Pillow
+- Ghostscript (`gs`)
+- qpdf (`qpdf`)
+- ExifTool (`exiftool`)
+- `jq` (only for the optional Claude Code hook)
 
 ## License
 

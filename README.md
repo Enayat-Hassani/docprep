@@ -1,8 +1,14 @@
 # docprep
 
-`docprep` is a local CLI and AI-agent skill for preparing sensitive documents for
-upload limits. It does not print or render page content. It reports only non-visual
-information such as page counts, dimensions, and file sizes.
+`docprep` is an AI-agent skill for preparing sensitive documents before you
+upload or share them. It gives Claude Code, Codex, and other compatible agents a
+local workflow for compressing, merging, splitting, converting, and sanitizing
+PDFs and images without exposing document contents to the assistant.
+
+The skill uses a bundled local command-line tool to perform the file operations.
+
+It is useful for passports, IDs, bank statements, forms, and scanned records—
+especially when a portal imposes file-size, format, or privacy requirements.
 
 It can:
 
@@ -13,8 +19,9 @@ It can:
 - remove PDF metadata and image EXIF/GPS data
 - remove a PDF password when the password is known
 
-The main use case is preparing passports, IDs, bank statements, and other documents
-for visa, immigration, banking, or similar portals.
+The tool does not print or render page content. It reports only non-visual
+information such as page counts, dimensions, and file sizes. The main use cases
+include preparing documents for visa, immigration, banking, and similar portals.
 
 ## Why the compression method is explicit
 
